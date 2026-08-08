@@ -1,4 +1,4 @@
-/* FNT theme tokens. Defaults match the dark palette in lib/theme.ts so the
+/* FNT theme tokens. Defaults match PALETTES.dark.normal in lib/theme.ts so the
    server-rendered HTML is already correct; the boot script in layout.tsx
    overwrites them from localStorage before first paint. */
 :root {
@@ -10,11 +10,12 @@
   --border-soft: #1f1f22;
   --text: #fafafa;
   --muted: #a1a1aa;
-  --faint: #71717a;
+  --faint: #8b8b94;
   --brand: #22c55e;
   --brand-text: #04130a;
   --hover: #1f1f23;
   --input: #161618;
+  --focus: #7dd3fc;
   --up: #22c55e;
   --down: #f87171;
   color-scheme: dark;
@@ -44,6 +45,67 @@ button {
 
 ::placeholder {
   color: var(--faint);
+}
+
+/* ------------------------------------------------------------------ *
+ * Focus. Every interactive element gets the same visible ring — the
+ * app is fully keyboard operable, which is worthless if you cannot see
+ * where you are. :focus-visible keeps it off mouse clicks.
+ * ------------------------------------------------------------------ */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.fnt-input:focus-visible {
+  outline-offset: 0;
+}
+
+/* Skip link: first thing in the tab order, invisible until focused. */
+.fnt-skip-link {
+  position: absolute;
+  left: 8px;
+  top: -60px;
+  z-index: 100;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--brand);
+  color: var(--brand-text);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: top 0.12s ease;
+}
+.fnt-skip-link:focus {
+  top: 8px;
+}
+
+.fnt-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Minimum comfortable pointer target (Fitts's law: bigger target, less
+   time; also the only way a tremor or a thumb can hit these). */
+.fnt-tap {
+  min-width: 44px;
+  min-height: 44px;
 }
 
 @keyframes fnt-marquee {
@@ -85,7 +147,28 @@ button {
   }
 }
 
-.fnt-tape:hover .fnt-track {
+@keyframes fnt-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fnt-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(400%);
+  }
+}
+
+.fnt-tape:hover .fnt-track,
+.fnt-tape:focus-within .fnt-track {
   animation-play-state: paused;
 }
 
@@ -128,11 +211,76 @@ button {
 .fnt-fade {
   animation: fnt-fade-in 0.28s ease both;
 }
+.fnt-rise {
+  animation: fnt-rise 0.22s ease both;
+}
 .fnt-skeleton {
   background: linear-gradient(90deg, var(--hover) 25%, var(--card2) 50%, var(--hover) 75%);
   background-size: 200% 100%;
   animation: fnt-shimmer 1.2s linear infinite;
   border-radius: 6px;
+}
+
+/* Overlay scrim shared by tour / dialog / command palette. */
+.fnt-scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 60;
+}
+.fnt-overlay-body {
+  overflow: hidden;
+}
+.fnt-spotlight {
+  position: fixed;
+  z-index: 61;
+  border-radius: 12px;
+  border: 2px solid var(--brand);
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.62);
+  pointer-events: none;
+  transition: top 0.2s ease, left 0.2s ease, width 0.2s ease, height 0.2s ease;
+}
+
+/* ------------------------------------------------------------------ *
+ * Motion. Honour the OS setting by default and let the user override it
+ * either way from Settings (some people need motion off on a machine
+ * whose OS flag they cannot change).
+ * ------------------------------------------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  html[data-reduce-motion='system'] *,
+  html[data-reduce-motion='system'] *::before,
+  html[data-reduce-motion='system'] *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  html[data-reduce-motion='system'] .fnt-card:hover {
+    transform: none;
+  }
+}
+html[data-reduce-motion='on'] *,
+html[data-reduce-motion='on'] *::before,
+html[data-reduce-motion='on'] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+html[data-reduce-motion='on'] .fnt-card:hover {
+  transform: none;
+}
+
+/* Font size / whole-page zoom. See FONT_SCALES in lib/theme.ts for why
+   this is `zoom` and not `font-size`. */
+html[data-font-scale='sm'] {
+  zoom: 0.9;
+}
+html[data-font-scale='lg'] {
+  zoom: 1.15;
+}
+html[data-font-scale='xl'] {
+  zoom: 1.3;
 }
 
 /* Responsive shell: sidebar + ticker tape on desktop, bottom nav on mobile.

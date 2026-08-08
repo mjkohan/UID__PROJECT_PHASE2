@@ -150,14 +150,86 @@ export function tagStyle(color: string): CSSProperties {
   };
 }
 
+/** Low-emphasis button: cancel, dismiss, secondary actions. */
+export const ghostBtn: CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '7px',
+  padding: '9px 14px',
+  borderRadius: '10px',
+  border: '1px solid var(--border)',
+  background: 'var(--card2)',
+  color: 'var(--text)',
+  font: 'inherit',
+  fontSize: '13px',
+  fontWeight: 600,
+  cursor: 'pointer',
+};
+
+/**
+ * Destructive button. Deliberately styled apart from the primary action
+ * and never placed where a frequently-used control sits, so a slip on
+ * the common path cannot land here.
+ */
+export const dangerBtn: CSSProperties = {
+  ...ghostBtn,
+  border: '1px solid var(--down)',
+  color: 'var(--down)',
+  background: 'transparent',
+};
+
+/** Small inline text button, e.g. "Clear all", "Edit". */
+export const linkBtn: CSSProperties = {
+  border: 'none',
+  background: 'transparent',
+  color: 'var(--muted)',
+  font: 'inherit',
+  fontSize: '12.5px',
+  fontWeight: 600,
+  cursor: 'pointer',
+  padding: '4px 6px',
+  borderRadius: '6px',
+  textDecoration: 'underline',
+  textUnderlineOffset: '3px',
+};
+
+/** Floating surface shared by popovers, the palette and the tour card. */
+export const overlayPanel: CSSProperties = {
+  background: 'var(--card)',
+  border: '1px solid var(--border)',
+  borderRadius: '14px',
+  boxShadow: '0 20px 52px rgba(0,0,0,.42)',
+};
+
+/** Monospace keycap, used in the shortcut sheet and help page. */
+export const kbd: CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  minWidth: '22px',
+  padding: '2px 6px',
+  borderRadius: '6px',
+  border: '1px solid var(--border)',
+  borderBottomWidth: '2px',
+  background: 'var(--card2)',
+  color: 'var(--text)',
+  fontFamily: MONO,
+  fontSize: '11.5px',
+  fontWeight: 600,
+  lineHeight: 1.6,
+};
+
 export function starStyle(active: boolean): CSSProperties {
   return {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    width: '30px',
-    height: '30px',
-    borderRadius: '8px',
+    // 36px, not the original 30: a star sitting inside a clickable card
+    // is the one control a user must be able to hit without hitting the
+    // card, and a bigger target is a faster and safer one.
+    width: '36px',
+    height: '36px',
+    borderRadius: '9px',
     border: 'none',
     cursor: 'pointer',
     flexShrink: 0,

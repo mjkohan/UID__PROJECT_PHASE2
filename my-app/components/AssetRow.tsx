@@ -1,21 +1,27 @@
 import Link from 'next/link';
-import { Asset, arrow, fmtChange, priceLabel } from '@/lib/market';
-import { badgeStyle, changeStyle, MONO } from '@/lib/ui';
+import { Asset, priceLabel } from '@/lib/market';
+import { badgeStyle, MONO } from '@/lib/ui';
+import { Change } from './Change';
 import { Sparkline } from './Sparkline';
 import { WatchStar } from './WatchStar';
 
 /**
  * Compact asset row.
- * - `gainer` — Top gainers / losers panels: small spark, no name, no arrow.
+ * - `gainer` — Top gainers / losers panels: small spark, no name.
  * - `mini`   — Home watchlist preview: name, no spark.
- * - `row`    — Watchlist page: full width with spark and star.
+ * - `row`    — Full width with spark and star.
+ *
+ * Every variant shows the direction arrow. It used to be optional, but
+ * a "gainer" row that is red-and-negative only by colour says nothing
+ * to a colour-blind reader — and the up/down colours are a user setting
+ * here, so colour cannot be the carrier.
  */
 export type RowVariant = 'gainer' | 'mini' | 'row';
 
-const CONFIG: Record<RowVariant, { badge: number; name: boolean; spark: [number, number] | null; arrow: boolean; star: boolean; padding: string; border: boolean }> = {
-  gainer: { badge: 30, name: false, spark: [60, 22], arrow: false, star: false, padding: '7px 6px', border: false },
-  mini: { badge: 30, name: true, spark: null, arrow: true, star: false, padding: '8px 6px', border: false },
-  row: { badge: 38, name: true, spark: [88, 30], arrow: true, star: true, padding: '13px 16px', border: true },
+const CONFIG: Record<RowVariant, { badge: number; name: boolean; spark: [number, number] | null; star: boolean; padding: string; border: boolean }> = {
+  gainer: { badge: 30, name: false, spark: [60, 22], star: false, padding: '7px 6px', border: false },
+  mini: { badge: 30, name: true, spark: null, star: false, padding: '8px 6px', border: false },
+  row: { badge: 38, name: true, spark: [88, 30], star: true, padding: '13px 16px', border: true },
 };
 
 export function AssetRow({ a, variant }: { a: Asset; variant: RowVariant }) {
@@ -60,9 +66,8 @@ export function AssetRow({ a, variant }: { a: Asset; variant: RowVariant }) {
       )}
       <div style={{ textAlign: 'right', minWidth: variant === 'row' ? '96px' : undefined }}>
         <div style={{ fontSize: variant === 'row' ? '14px' : '13px', fontWeight: 600, fontFamily: MONO }}>{priceLabel(a)}</div>
-        <div style={changeStyle(a.chg)}>
-          {c.arrow ? `${arrow(a.chg)} ` : ''}
-          {fmtChange(a.chg)}
+        <div>
+          <Change chg={a.chg} />
         </div>
       </div>
       {c.star && <WatchStar id={a.id} />}

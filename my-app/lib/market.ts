@@ -72,6 +72,23 @@ export function arrow(chg: number): string {
   return chg >= 0 ? '▲' : '▼';
 }
 
+/**
+ * Direction as a glyph plus a signed number.
+ *
+ * Colour alone must never carry meaning — roughly one man in twelve
+ * cannot separate the red from the green, and the up/down colour
+ * convention itself is a user setting here, so the arrow and the sign
+ * are the parts that always survive.
+ */
+export function changeText(chg: number): string {
+  return `${arrow(chg)} ${fmtChange(chg)}`;
+}
+
+/** Same information spelled out for a screen reader. */
+export function changeAria(chg: number): string {
+  return `${chg >= 0 ? 'up' : 'down'} ${Math.abs(chg).toFixed(2)} percent`;
+}
+
 export function catLabel(c: Category | string): string {
   return ({ crypto: 'Crypto', stocks: 'Stocks', forex: 'Forex', commodities: 'Commodities' } as Record<string, string>)[c] || c;
 }

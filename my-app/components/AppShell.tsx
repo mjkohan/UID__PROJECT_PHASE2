@@ -2,18 +2,30 @@
 
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { TAPE_IDS } from '@/lib/data';
-import { BY_ID, arrow, fmtChange, priceLabel } from '@/lib/market';
+import { BY_ID, priceLabel } from '@/lib/market';
+import { useDismissOnOutside, useOverlay } from '@/lib/overlay';
+import { openOverlay } from '@/lib/overlays';
+import { cancelRefresh, formatClock, markLoaded, startRefresh, useRefresh } from '@/lib/refresh';
+import { useGlobalShortcuts } from '@/lib/shortcuts';
 import { initials, useApp } from '@/lib/store';
-import { changeStyle, iconBtn, MONO } from '@/lib/ui';
+import { startTour } from '@/lib/tour';
+import { iconBtn, kbd, MONO, overlayPanel } from '@/lib/ui';
+import { AlertsMenu } from './AlertsMenu';
+import { Change } from './Change';
+import { CommandPalette } from './CommandPalette';
 import { Icon, IconName } from './Icon';
+import { ShortcutsHelp } from './ShortcutsHelp';
+import { Toaster } from './Toaster';
+import { Tour } from './Tour';
 
 const NAV: [href: string, label: string, icon: IconName][] = [
-  ['/', 'Home', 'home'],
+  ['/', 'Overview', 'home'],
   ['/markets', 'Markets', 'news'],
   ['/watchlist', 'Watchlist', 'star'],
   ['/settings', 'Settings', 'settings'],
+  ['/help', 'Help', 'help'],
 ];
 
 const TITLES: Record<string, string> = {
@@ -21,6 +33,7 @@ const TITLES: Record<string, string> = {
   '/markets': 'Markets',
   '/watchlist': 'Watchlist',
   '/settings': 'Settings',
+  '/help': 'Help',
 };
 
 function isActive(href: string, pathname: string) {
@@ -52,6 +65,9 @@ function Brand() {
       <div style={{ fontWeight: 700, fontSize: '16px', letterSpacing: '-.01em' }}>
         FNT<span style={{ color: 'var(--faint)', fontWeight: 500, fontSize: '12px', marginLeft: '6px' }}>Tracker</span>
       </div>
+      {/* Naming what the product is, on every screen, is the cheapest
+          orientation cue there is. */}
+      <span className="fnt-sr-only">Financial News Tracker</span>
     </div>
   );
 }
@@ -63,6 +79,8 @@ function Tape() {
   return (
     <div
       className="fnt-tape fnt-desktop-only"
+      data-tour="tape"
+      aria-label="Live price tape. Scrolling pauses on hover or keyboard focus."
       style={{
         borderBottom: '1px solid var(--border)',
         background: 'var(--panel)',
@@ -86,6 +104,11 @@ function Tape() {
           <Link
             key={`${a.id}-${i}`}
             href={`/symbol/${a.id}`}
+            // The second copy exists only to make the loop seamless; it
+            // is the same 12 links again, so keep it out of the tab order
+            // and out of the accessibility tree.
+            tabIndex={i >= items.length ? -1 : undefined}
+            aria-hidden={i >= items.length}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -99,12 +122,68 @@ function Tape() {
           >
             <span style={{ fontWeight: 600, fontFamily: MONO }}>{a.sym}</span>
             <span style={{ fontFamily: MONO, color: 'var(--muted)' }}>{priceLabel(a)}</span>
-            <span style={changeStyle(a.chg, 12)}>
-              {arrow(a.chg)} {fmtChange(a.chg)}
-            </span>
+            <Change chg={a.chg} fontSize={12} />
           </Link>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** "Updated 14:32" plus a refresh the user can call off mid-flight. */
+function RefreshStatus() {
+  const { hydrated } = useApp();
+  const { lastUpdated, running, progress } = useRefresh();
+
+  useEffect(() => {
+    markLoaded();
+  }, []);
+
+  return (
+    <div data-tour="refresh" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+      <span className="fnt-desktop-only" style={{ fontSize: '11.5px', color: 'var(--faint)', whiteSpace: 'nowrap', alignItems: 'center' }}>
+        {running ? (
+          <span aria-live="polite">Refreshing… {Math.round(progress * 100)}%</span>
+        ) : (
+          <span>Updated {hydrated && lastUpdated ? formatClock(lastUpdated) : '—'}</span>
+        )}
+      </span>
+      {running ? (
+        <>
+          <span
+            role="progressbar"
+            aria-label="Refreshing prices"
+            aria-valuenow={Math.round(progress * 100)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            style={{ width: '54px', height: '4px', borderRadius: '3px', background: 'var(--hover)', overflow: 'hidden', display: 'block' }}
+          >
+            <span style={{ display: 'block', width: `${progress * 100}%`, height: '100%', background: 'var(--brand)' }} />
+          </span>
+          {/* An operation with a progress bar needs a veto, not just a wait. */}
+          <button
+            type="button"
+            onClick={cancelRefresh}
+            style={{
+              border: '1px solid var(--border)',
+              background: 'var(--card2)',
+              color: 'var(--text)',
+              borderRadius: '8px',
+              padding: '6px 10px',
+              font: 'inherit',
+              fontSize: '12px',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            Cancel
+          </button>
+        </>
+      ) : (
+        <button type="button" onClick={startRefresh} className="fnt-icon-btn" style={iconBtn} title="Refresh prices" aria-label="Refresh prices">
+          <Icon name="refresh" size={17} />
+        </button>
+      )}
     </div>
   );
 }
@@ -113,29 +192,21 @@ function AccountMenu() {
   const { user, signOut } = useApp();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
 
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onEsc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onEsc);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onEsc);
-    };
-  }, [open]);
+  const close = useCallback(() => setOpen(false), []);
+  useDismissOnOutside(open, ref, close);
+  useOverlay(open, menuRef, close, { trap: false });
 
   return (
-    <div ref={ref} style={{ position: 'relative' }}>
+    <div ref={ref} style={{ position: 'relative' }} data-tour="account">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label={user ? `Account menu for ${user.name}` : 'Account menu'}
         title={user ? user.name : 'Account'}
         style={{
           width: '38px',
@@ -157,20 +228,10 @@ function AccountMenu() {
       </button>
       {open && (
         <div
+          ref={menuRef}
           role="menu"
           className="fnt-fade"
-          style={{
-            position: 'absolute',
-            right: 0,
-            top: '46px',
-            minWidth: '212px',
-            background: 'var(--card)',
-            border: '1px solid var(--border)',
-            borderRadius: '12px',
-            padding: '6px',
-            boxShadow: '0 12px 32px rgba(0,0,0,.35)',
-            zIndex: 40,
-          }}
+          style={{ ...overlayPanel, position: 'absolute', right: 0, top: '46px', minWidth: '212px', padding: '6px', zIndex: 40 }}
         >
           <div style={{ padding: '9px 10px 11px', borderBottom: '1px solid var(--border-soft)', marginBottom: '5px' }}>
             <div style={{ fontSize: '13.5px', fontWeight: 600 }}>{user?.name ?? 'Guest'}</div>
@@ -179,7 +240,7 @@ function AccountMenu() {
           <Link
             href="/settings"
             role="menuitem"
-            onClick={() => setOpen(false)}
+            onClick={close}
             className="fnt-hover"
             style={{
               display: 'flex',
@@ -200,7 +261,34 @@ function AccountMenu() {
             role="menuitem"
             className="fnt-hover"
             onClick={() => {
-              setOpen(false);
+              close();
+              startTour(0);
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '9px',
+              width: '100%',
+              padding: '9px 10px',
+              borderRadius: '8px',
+              border: 'none',
+              background: 'transparent',
+              color: 'var(--muted)',
+              font: 'inherit',
+              fontSize: '13px',
+              fontWeight: 500,
+              cursor: 'pointer',
+              textAlign: 'left',
+            }}
+          >
+            <Icon name="compass" size={16} /> Take the tour
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="fnt-hover"
+            onClick={() => {
+              close();
               signOut();
               router.replace('/login');
             }}
@@ -232,26 +320,39 @@ function AccountMenu() {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { theme, toggleTheme, hydrated } = useApp();
+  useGlobalShortcuts();
 
   const symbolId = pathname.startsWith('/symbol/') ? pathname.split('/')[2] : null;
   const pageTitle = symbolId ? BY_ID[symbolId]?.sym ?? 'Symbol' : TITLES[pathname] ?? 'FNT';
 
   const navLink = (href: string, label: string, icon: IconName, mobile: boolean) => {
     const active = isActive(href, pathname);
+    // aria-current, not colour: the active tab was previously signalled
+    // by a green tint alone, which is invisible to a screen reader and
+    // unreliable for a colour-blind user.
+    const shared = {
+      href,
+      'aria-current': active ? ('page' as const) : undefined,
+      // Only the sidebar carries tour anchors; the mobile bar is the same
+      // four links again and a duplicate id would confuse the highlight.
+      'data-tour': mobile ? undefined : `nav-${label.toLowerCase()}`,
+    };
     return mobile ? (
       <Link
         key={href}
-        href={href}
+        {...shared}
+        className="fnt-tap"
         style={{
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
+          justifyContent: 'center',
           gap: '3px',
           flex: 1,
           padding: '7px 0',
           color: active ? 'var(--brand)' : 'var(--faint)',
           fontSize: '11px',
-          fontWeight: 500,
+          fontWeight: active ? 700 : 500,
           textDecoration: 'none',
         }}
       >
@@ -261,7 +362,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ) : (
       <Link
         key={href}
-        href={href}
+        {...shared}
         className={active ? undefined : 'fnt-nav'}
         style={{
           display: 'flex',
@@ -275,6 +376,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           fontSize: '14px',
           fontWeight: active ? 600 : 500,
           textDecoration: 'none',
+          borderLeft: active ? '3px solid var(--brand)' : '3px solid transparent',
         }}
       >
         <Icon name={icon} size={18} />
@@ -285,11 +387,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)', color: 'var(--text)' }}>
+      {/* First stop in the tab order: skip the tape and the sidebar. */}
+      <a href="#fnt-main" className="fnt-skip-link">
+        Skip to main content
+      </a>
       <Tape />
 
       <div style={{ display: 'flex', minHeight: '100vh' }}>
         <aside
           className="fnt-desktop-only"
+          aria-label="Primary"
           style={{
             width: '248px',
             flexShrink: 0,
@@ -304,7 +411,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           }}
         >
           <Brand />
-          {NAV.map(([href, label, icon]) => navLink(href, label, icon, false))}
+          <nav data-tour="nav" aria-label="Sections" style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+            {NAV.map(([href, label, icon]) => navLink(href, label, icon, false))}
+          </nav>
           <div
             style={{
               marginTop: 'auto',
@@ -323,7 +432,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </aside>
 
-        <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+        <main id="fnt-main" style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
           <header
             style={{
               position: 'sticky',
@@ -331,7 +440,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               zIndex: 20,
               display: 'flex',
               alignItems: 'center',
-              gap: '12px',
+              gap: '10px',
               padding: '13px 18px',
               borderBottom: '1px solid var(--border)',
               background: 'color-mix(in oklab, var(--bg) 80%, transparent)',
@@ -363,13 +472,42 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {pageTitle}
               </h1>
             </div>
-            <button type="button" onClick={toggleTheme} title="Toggle theme" aria-label="Toggle theme" className="fnt-icon-btn" style={iconBtn}>
+
+            <RefreshStatus />
+
+            <button
+              type="button"
+              data-tour="palette"
+              onClick={() => openOverlay('palette')}
+              className="fnt-icon-btn"
+              style={iconBtn}
+              title="Search everything (Ctrl+K)"
+              aria-label="Open the command bar to search instruments, news and commands"
+            >
+              <Icon name="search" size={18} />
+            </button>
+            <button
+              type="button"
+              onClick={() => openOverlay('shortcuts')}
+              className="fnt-icon-btn fnt-desktop-only"
+              style={{ ...iconBtn, alignItems: 'center' }}
+              title="Keyboard shortcuts (?)"
+              aria-label="Show keyboard shortcuts"
+            >
+              <span style={{ ...kbd, border: 'none', background: 'transparent', minWidth: 0, fontSize: '14px' }}>?</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title="Switch between dark and light"
+              aria-label={`Switch to ${hydrated && theme === 'light' ? 'dark' : 'light'} theme`}
+              className="fnt-icon-btn"
+              style={iconBtn}
+              data-tour="theme"
+            >
               <Icon name={hydrated && theme === 'light' ? 'moon' : 'sun'} size={18} />
             </button>
-            <button type="button" title="Alerts" aria-label="Alerts" className="fnt-icon-btn" style={{ ...iconBtn, position: 'relative' }}>
-              <Icon name="bell" size={18} />
-              <span style={{ position: 'absolute', top: '9px', right: '10px', width: '6px', height: '6px', borderRadius: '50%', background: 'var(--down)' }} />
-            </button>
+            <AlertsMenu />
             <AccountMenu />
           </header>
 
@@ -379,6 +517,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <nav
         className="fnt-mobile-only"
+        aria-label="Sections"
         style={{
           position: 'fixed',
           bottom: 0,
@@ -393,6 +532,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         {NAV.map(([href, label, icon]) => navLink(href, label, icon, true))}
       </nav>
+
+      <Toaster />
+      <CommandPalette />
+      <ShortcutsHelp />
+      <Tour />
     </div>
   );
 }

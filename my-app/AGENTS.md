@@ -15,3 +15,13 @@ mock-everything constraint, the inline-style/CSS-variable approach (Tailwind is
 installed but generates nothing), the seeded-determinism rules that keep
 hydration clean, and the `useSyncExternalStore` state layer that `pnpm lint`
 enforces. It will save you a debugging cycle.
+
+Then read `docs/UX-CRITERIA.md` before changing any UI. **This app is graded
+against a fixed list of usability criteria, and that file maps every one of them
+to the code that implements it.** Removing the undo on an action, the arrow glyph
+on a price change, the focus ring, the `aria-current` on the active nav item, or
+the single aggregated bulk dialog will build cleanly, pass lint, look fine — and
+lose marks. If you change something the table names, update its row.
+
+`docs/UNDO.md` and `docs/TOUR.md` cover the two subsystems most likely to be
+broken by accident.

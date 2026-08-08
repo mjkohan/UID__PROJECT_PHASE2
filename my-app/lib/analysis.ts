@@ -25,6 +25,20 @@ function seedOf(id: string): number {
   return h + 1;
 }
 
+/**
+ * Whether this attempt "fails".
+ *
+ * Real generation fails sometimes, and an app that only ever shows the
+ * happy path has no recovery route to evaluate. Seeded rather than
+ * random, so a given symbol fails on the same attempt every time and
+ * the failure state can actually be found again — roughly one symbol in
+ * six on the first attempt, and the retry always succeeds.
+ */
+export function simulateFailure(id: string, attempt: number): boolean {
+  if (attempt > 0) return false;
+  return seedOf(id) % 6 === 0;
+}
+
 /** Standard deviation of the simulated series, as a percentage of its mean. */
 function volatility(vals: number[]): number {
   const mean = vals.reduce((a, b) => a + b, 0) / vals.length;

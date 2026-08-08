@@ -3,6 +3,16 @@
 Read this before touching the app. It covers what exists, why it is shaped this
 way, and the traps that will cost you a debugging cycle if you rediscover them.
 
+**Also read [`UX-CRITERIA.md`](./UX-CRITERIA.md) before changing any UI.** This
+app is coursework for a usability module and is graded against a specific list
+of criteria. Most of what looks like optional polish here — the undo stack, the
+arrow glyph on every price change, the focus ring, the single aggregated bulk
+dialog — is a graded requirement with a row in that table. Deleting one is
+silent; nothing will fail to build.
+
+Companion docs: [`UNDO.md`](./UNDO.md) for the undo model,
+[`TOUR.md`](./TOUR.md) for the product tour.
+
 ## What this app is
 
 FNT (Financial News Tracker) is a **demo** markets dashboard: watchlists,
@@ -52,9 +62,15 @@ Styling rules:
 - Reusable style objects live in `lib/ui.ts` (`card`, `primaryBtn`, `pillBtn`,
   `segBtn`, `iconBtn`, `input`, `badgeStyle`, `changeStyle`, `tagStyle`, …).
   Check there before writing a new one.
-- Hover states can't be inline, so they are CSS classes in `globals.css`:
-  `.fnt-hover`, `.fnt-card`, `.fnt-nav`, `.fnt-icon-btn`, `.fnt-input`,
-  `.fnt-fade`, `.fnt-skeleton`.
+- Hover, focus, motion and media rules can't be inline, so they are CSS in
+  `globals.css`: `.fnt-hover`, `.fnt-card`, `.fnt-nav`, `.fnt-icon-btn`,
+  `.fnt-input`, `.fnt-fade`, `.fnt-rise`, `.fnt-skeleton`, `.fnt-scrim`,
+  `.fnt-spotlight`, `.fnt-skip-link`, `.fnt-sr-only`, `.fnt-tap`, plus the
+  global `:focus-visible` ring and the `prefers-reduced-motion` block.
+- **`.fnt-rise` animates `transform`.** Do not centre anything with
+  `transform: translateX(-50%)` and then put `fnt-rise` on the same element —
+  the animation's final frame sets `transform: none` and the centring vanishes.
+  Centre on a wrapper (see `components/CommandPalette.tsx`).
 - **Don't mix `border` and `borderColor`** in the same style object across
   renders — React warns. Build the full `border: '1px solid …'` string.
 
@@ -77,22 +93,52 @@ app/
     symbol/[id]/
       page.tsx            server: generateStaticParams + generateMetadata, notFound()
       SymbolView.tsx      client: the whole detail UI
+    help/page.tsx         searchable help, shortcut table, glossary
+    loading.tsx           route skeletons (also markets/, watchlist/, symbol/[id]/)
+    error.tsx             in-shell error boundary
+  not-found.tsx           unknown URL + notFound() from the symbol page
+  global-error.tsx        root layout failed; self-contained, no shell
 components/
-  AppShell.tsx            ticker tape, sidebar, sticky header, account menu, mobile nav
+  AppShell.tsx            tape, sidebar, sticky header, refresh status, account menu,
+                          mobile nav, and the mount point for every overlay
   AuthGate.tsx            client-side session gate
   AuthForm.tsx            shared login/signup form
   AssetCard.tsx           markets grid card
   AssetRow.tsx            compact row, variants: 'gainer' | 'mini' | 'row'
+  WatchlistRow.tsx        watchlist row: reorder, note editor, select, remove
   NewsRow.tsx             NewsRowCompact (home) + NewsRowFull (symbol page)
   Sparkline.tsx           <polyline> wrapper
   WatchStar.tsx           star toggle
-  Icon.tsx                <Icon name size strokeWidth />, 18-path table
+  Change.tsx              a price change: colour + arrow + sign + spoken form
+  Breadcrumbs.tsx         trail with aria-current on the last crumb
+  Icon.tsx                <Icon name size strokeWidth />, path table
+  Dialog.tsx              the one modal primitive
+  Toaster.tsx             the app's single live region
+  Tour.tsx                product tour overlay (see TOUR.md)
+  CommandPalette.tsx      Ctrl+K search over instruments, news and commands
+  ShortcutsHelp.tsx       the ? sheet
+  ShortcutTable.tsx       shared by the sheet and the help page
+  AlertsMenu.tsx          the bell popover
+  Term.tsx                inline glossary popover
+  GettingStarted.tsx      first-run checklist on the overview
+  PageSkeleton.tsx        shared loading placeholder
 lib/
   data.ts                 RAW (28 assets), NEWS (16), DESC, INDICES, TAPE_IDS
   market.ts               ASSETS, BY_ID, formatting, stats, volBars, tvUrl, marketOverview
-  analysis.ts             deterministic mock AI analysis
-  theme.ts                palettes, applyTheme, THEME_BOOT_SCRIPT, STORAGE_KEYS
+  analysis.ts             deterministic mock AI analysis + simulateFailure
+  theme.ts                palettes (dark/light x normal/high), applyTheme,
+                          FONT_SCALES, THEME_BOOT_SCRIPT, STORAGE_KEYS
   store.tsx               AppProvider / useApp — the only global state
+  undo.ts                 the undo stack (see UNDO.md)
+  toast.ts                toast store
+  watchlist.ts            every reversible watchlist / note action
+  overlay.ts              useOverlay (escape, focus trap, focus restore), useDismissOnOutside
+  overlays.ts             which single overlay is open
+  shortcuts.ts            SHORTCUTS table + useGlobalShortcuts + paletteActions
+  refresh.ts              simulated, cancellable refresh with a determinate progress
+  alerts.ts               alerts derived from the watchlist and notification prefs
+  tour.ts                 tour steps + runtime
+  glossary.ts             the finance terms, in one place
   ui.ts                   shared inline style objects
 ```
 
@@ -134,13 +180,46 @@ in this repo **errors** on `set-state-in-effect`. If you "simplify" this into a
 mismatches.
 
 Storage keys (`lib/theme.ts` `STORAGE_KEYS`): `fnt_theme`, `fnt_conv`,
-`fnt_watch`, `fnt_prefs`, `fnt_user`.
+`fnt_watch`, `fnt_prefs`, `fnt_user`, `fnt_a11y`, `fnt_tour`, `fnt_notes`,
+`fnt_ai`, `fnt_recent`, `fnt_checklist`, `fnt_alerts_read`.
+
+A `window.addEventListener('storage')` handler re-reads the cache and re-applies
+the theme when another tab writes one of those keys, so two tabs cannot quietly
+disagree about the watchlist.
+
+`readStore()` and `storeActions` expose the same state and mutators **outside**
+React — undo callbacks need them, because they may run long after the component
+that created them unmounted.
+
+## Other module stores
+
+`lib/toast.ts`, `lib/undo.ts`, `lib/overlays.ts`, `lib/refresh.ts` and
+`lib/tour.ts` all follow the same shape as `store.tsx`: a module-level value, a
+`Set` of listeners, and a `useSyncExternalStore` hook. That is not stylistic —
+it is how this repo avoids `setState` in effects, which `pnpm lint` treats as an
+error. `components/Tour.tsx` goes one further and writes layout positions
+straight onto refs for the same reason.
 
 ## Theme
 
-`applyTheme(theme, convention)` writes the CSS variables onto
+`applyTheme(theme, convention, a11y)` writes the CSS variables onto
 `document.documentElement`. The `convention` setting swaps `--up` / `--down`
 (`west` = green up, `east` = red up).
+
+There are **four** palettes, not two: `{dark, light} x {normal, high}`. The
+high-contrast pair exists because "let the user change the colour scheme" and
+"let the user increase the font size" are both graded accessibility criteria and
+a dark theme satisfies neither.
+
+`applyTheme` also stamps three data attributes on `<html>` that drive CSS-only
+concerns: `data-contrast`, `data-font-scale` and `data-reduce-motion`.
+
+**Font size is `zoom`, not `font-size`.** Everything in this app is sized in px
+(it was ported from a fixed-pixel prototype), so changing the root font size
+would move nothing. `zoom` scales text *and* hit targets together, which is what
+a user with low vision or a tremor actually wants. Browsers that ignore `zoom`
+stay at 100% and nothing breaks. See `FONT_SCALES` in `lib/theme.ts` and
+`html[data-font-scale]` in `globals.css`.
 
 To avoid a light/dark flash, `THEME_BOOT_SCRIPT` (a **string** in `lib/theme.ts`,
 because it must run synchronously) is inlined in `<head>` and applies the stored
@@ -188,6 +267,18 @@ symbol — then phrased by seeded picks from template pools.
 reword the same underlying read behind a ~900ms skeleton. The card always ends
 with "Generated from simulated data. Not investment advice." — keep that.
 
+Two deliberate additions:
+
+- **`simulateFailure(id, attempt)`** makes roughly one symbol in six fail on the
+  first attempt, seeded so the same symbol fails every time and the recovery
+  path can actually be found again. Retrying always succeeds. AAPL is one of the
+  failures — that is not a bug, it is the demo. An app that only ever shows the
+  happy path has no error recovery to evaluate.
+- **Manual override.** The user can overrule the sentiment call per instrument
+  (`aiOverride` in the store). FNT's own reading stays visible beside theirs and
+  the override is reversible. Automation the user cannot argue with is
+  automation that has taken control away.
+
 If asked to make this real, the seam is `analyze()`: swap it for a route handler
 that calls a model and keep the `Analysis` shape.
 
@@ -217,6 +308,33 @@ Two traps when scripting it:
 - After login the app navigates client-side, so no `load` event fires.
   `waitForURL(..., 'load')` times out — wait for content (`getByText('Market Overview')`)
   instead.
+
+## The UX layer, in one paragraph each
+
+**Undo** (`lib/undo.ts`, `lib/watchlist.ts`) — one app-wide stack of *data*
+actions, semantic-level units, session-scoped, depth 20, every entry reversible.
+View state is deliberately excluded. Full model in `UNDO.md`; do not add an
+undoable action without reading it.
+
+**Toasts** (`lib/toast.ts`, `components/Toaster.tsx`) — the app's only feedback
+channel and its only live region. Errors never auto-dismiss; successes time out
+in 6s and pause on hover or focus. There is no audio channel anywhere in FNT,
+which is the cheapest possible way to satisfy "don't rely on sound alone".
+
+**Overlays** (`lib/overlay.ts`, `lib/overlays.ts`) — `useOverlay` gives every
+overlay the same contract: Escape closes it, Tab is trapped inside, focus moves
+in on open and returns to the trigger on close. Tour, command palette, shortcut
+sheet, dialog and the two header popovers all use it. If you add an overlay, use
+it too.
+
+**Keyboard** (`lib/shortcuts.ts`) — `useGlobalShortcuts()` is mounted once by
+`AppShell`. The `SHORTCUTS` table is the single source of truth: the handler and
+the two places that document it read the same array. Two rules to keep: `/` looks
+for `[data-shortcut-search]` on the page before falling back to the palette, and
+**no single keypress may be destructive**.
+
+**Tour** (`lib/tour.ts`, `components/Tour.tsx`) — see `TOUR.md`. Bump
+`TOUR_VERSION` when steps change materially.
 
 ## Known non-issues
 
